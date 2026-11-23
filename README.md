@@ -1,6 +1,6 @@
 # 🐳 Dev Data Stack
 
-A complete Docker-based development data stack with **MySQL**, **PostgreSQL**, **MongoDB**, **Elasticsearch**, **Redis**, **Nginx with TLS**, **Kibana**, **pgAdmin**, and **Adminer**.
+A complete Docker-based development data stack with **MySQL**, **PostgreSQL**, **MongoDB**, **Elasticsearch**, **Redis**, **Nginx with TLS**, and **Kibana**.
 
 Perfect for developers who need multiple databases and management tools running locally with zero configuration.
 
@@ -48,8 +48,6 @@ The bootstrap script will:
 |---------|-----|-------------------|
 | **Your App** (via Nginx) | https://localhost:3000 | - |
 | **Kibana** (Elasticsearch UI) | http://localhost:5601 | - |
-| **pgAdmin** (PostgreSQL UI) | http://localhost:5050 | admin@example.com / password |
-| **Adminer** (Universal DB UI) | http://localhost:8080 | - |
 
 ### Direct Database Connections
 

@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview
-Docker-based development data stack providing MySQL 8.0, PostgreSQL 17 (with pgvector), MongoDB 7, Elasticsearch 6.8.23 and 8.14.3, Redis 7, management UIs (Kibana, pgAdmin 9.9, Adminer), and Nginx reverse proxy. Designed as a turnkey local development environment with automatic database import via inotifywait file watching.
+Docker-based development data stack providing MySQL 8.0, PostgreSQL 17 (with pgvector), MongoDB 7, Elasticsearch 6.8.23 and 8.14.3, Redis 7, management UIs (Kibana), and Nginx reverse proxy. Designed as a turnkey local development environment with automatic database import via inotifywait file watching.
 
 ## Common Commands
 
@@ -49,7 +49,6 @@ Only port **80** is published to the host (`docker-compose.yml` maps `80:80`). T
 | myprofvault.local | host:1100 | ProfVault |
 | ownsites.local | host:8088 | OwnSites |
 | kibana.local | kibana:5601 | Kibana UI |
-| postgres.local | pgadmin:80 | pgAdmin UI |
 
 **Note:** `stup.local`/`nsp.local` shortcut mappings in `nginx/conf/app.conf` are inverted relative to the `lvhstup.com`/`lvhnsp.com` mappings (stup.local → 3003, nsp.local → 3002). Verify intent in `nginx/conf/app.conf` before relying on a shortcut.
 
@@ -84,6 +83,4 @@ Only port **80** is published to the host (`docker-compose.yml` maps `80:80`). T
 
 ## Service Endpoints
 - **Kibana**: http://localhost:5601 or http://kibana.local
-- **pgAdmin**: http://localhost:5050 or http://postgres.local
-- **Adminer**: http://localhost:8080
 - **Direct DB**: MySQL:3306, PostgreSQL:5432, MongoDB:27017, Elasticsearch 6.x:9200/9300, Elasticsearch 8.x:9201/9301, Redis:6379

@@ -47,8 +47,6 @@ read -rsp "Postgres password [password]: " POSTGRES_PASSWORD; echo; POSTGRES_PAS
 read -rp "Mongo root username [root]: " MONGO_INITDB_ROOT_USERNAME; MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
 read -rsp "Mongo root password [password]: " MONGO_INITDB_ROOT_PASSWORD; echo; MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-password}
 
-read -rp "pgAdmin email [admin@example.com]: " PGADMIN_DEFAULT_EMAIL; PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
-read -rsp "pgAdmin password [password]: " PGADMIN_DEFAULT_PASSWORD; echo; PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD:-password}
 
 # 3) Write .env
 cyan "[3/7] Writing .env…"
@@ -59,8 +57,6 @@ POSTGRES_USER=${POSTGRES_USER}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME}
 MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD}
-PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL}
-PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
 ENV
 green "Saved credentials to .env"
 
@@ -172,8 +168,6 @@ green "All services are starting."
 echo
 echo "URLs:"
 echo " - Kibana:           http://localhost:5601, http://kibana.local, http://kibana.test"
-echo " - pgAdmin:          http://localhost:5050, http://postgres.local, http://pgadmin.test (email: ${PGADMIN_DEFAULT_EMAIL})"
-echo " - Adminer:          http://localhost:8080"
 echo
 echo "Development URLs (.local needs /etc/hosts; .test auto-resolves via dnsmasq):"
 echo " - Partylite:        http://partylite.test, http://lvh.at, http://my.lvhpartylite.com"
