@@ -1,89 +1,47 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Shared local Docker data stack for every project on this machine: MySQL 8.0, PostgreSQL 17 (pgvector), MongoDB 7, Redis 7, Elasticsearch 6.8.23 + 8.14.3, Kibana 8.14.3, a `db-importer` that auto-loads dumps, and an nginx that routes `*.local` / `*.test` / `lvh*` hostnames to apps on host ports. There is no application code: the repo is `docker-compose.yml`, `nginx/conf/app.conf`, `importer/import.sh` and `bootstrap.sh`. User-facing overview: [README.md](README.md).
 
-## Project Overview
-Docker-based development data stack providing MySQL 8.0, PostgreSQL 17 (with pgvector), MongoDB 7, Elasticsearch 6.8.23 and 8.14.3, Redis 7, management UIs (Kibana, pgAdmin 9.9, Adminer), and Nginx reverse proxy. Designed as a turnkey local development environment with automatic database import via inotifywait file watching.
+Other projects get connection details from the global `dev-datastack` skill (`~/.claude/skills/dev-datastack/SKILL.md`). If you change ports, credentials, services or routing here, say so: that skill and the global CLAUDE.md copy these facts.
 
-## Common Commands
+## Commands
 
-### Stack Management
 ```bash
-./bootstrap.sh                        # Full interactive setup (installs Docker, prompts for creds, starts stack)
-docker compose up -d                  # Start all services
-docker compose down                   # Stop all services
-docker compose logs -f [service]      # View service logs
-docker compose ps                     # Check service status
-```
-
-### Database Shells
-```bash
-docker compose exec mysql mysql -uroot -p$MYSQL_ROOT_PASSWORD
-docker compose exec postgres psql -U $POSTGRES_USER
-docker compose exec mongo mongosh -u root -p $MONGO_INITDB_ROOT_PASSWORD
+docker compose config -q              # validate compose (no tests or linters in this repo)
+docker compose ps                     # status (kibana and db-importer are often stopped; that's normal)
+docker compose logs -f <service>      # e.g. db-importer, nginx
+docker compose up -d <service>        # start one service; ask before up/down/restart, other projects depend on this stack
+docker compose exec nginx nginx -t    # check nginx config, then: docker compose exec nginx nginx -s reload
+docker compose exec postgres psql -U root
+docker compose exec mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD"
+docker compose exec mongo mongosh -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
 docker compose exec redis redis-cli
+./bootstrap.sh                        # one-time host setup; interactive, uses sudo (see docs/bootstrap.md)
 ```
 
-### Database Import
-Drop files into `input/` directories — the db-importer container watches with inotifywait and auto-imports:
-- `input/mysql/*.sql` or `*.sql.gz` — database name extracted from filename prefix before `__`
-- `input/postgres/*.sql`, `*.sql.gz`, or `*.dump` — same naming convention
-- `input/mongo/<directory>` or `*.archive`, `*.archive.gz`
+Credentials come from `.env` (gitignored, written by `bootstrap.sh`; the user is `root` for all three DBs). `.env.example` is out of date (see Gotchas).
 
-Files are **deleted after successful import**. Check importer logs with `docker compose logs -f db-importer`.
+## Layout
 
-## Architecture
+- `docker-compose.yml`: 9 services on the `devnet` bridge: mysql, postgres, mongo, redis, elasticsearch (ES 6, ports 9200/9300), elasticsearch-8 (9201/9301), kibana (5601, talks to ES 8 via `kibana/config/kibana.yml`), db-importer, nginx (only port 80 published). Data is bind-mounted under `data/` (root-owned, gitignored).
+- `nginx/conf/app.conf`: one `server` block per app, `proxy_pass http://host.docker.internal:<port>`. Hostname to port table: [docs/nginx-routing.md](docs/nginx-routing.md).
+- `importer/`: `Dockerfile` + `import.sh` (inotifywait watcher on `input/{mysql,postgres,mongo}`). Naming rules and tuning: [docs/importer.md](docs/importer.md).
+- `bootstrap.sh`: installs Docker/dnsmasq/VLC, writes `.env`, sysctl, `/etc/hosts`, the dnsmasq `.test` TLD, then starts the stack. Details: [docs/bootstrap.md](docs/bootstrap.md).
 
-### Nginx Reverse Proxy Routing
-Only port **80** is published to the host (`docker-compose.yml` maps `80:80`). The `listen 3000` block in `nginx/conf/app.conf` is not reachable from outside the container — the real Rails apps run on host ports 3000–3006 and nginx proxies to them via `host.docker.internal`. Routing is by `server_name`:
+## Conventions
 
-| Domain Pattern | Proxies To | Purpose |
-|---|---|---|
-| partylite.local, lvh.at, lvh.de/ch/fr/pl/sk/cz, my.lvhpl.com | host:3000 | Partylite |
-| lvhavon.com (+ wildcard), avon.local | host:3001 | Avon |
-| lvhstup.com (+ wildcard), stup.local | host:3002/3003 (see note) | StampinUp |
-| lvhnsp.com (+ wildcard), nsp.local | host:3003/3002 (see note) | Nature's Sunshine |
-| lvhmonat.com (+ wildcard), monat.local | host:3004 | Monat |
-| lvhpoe.com (+ wildcard), pl.local | host:3005 | PartyOrder |
-| kwiverr.local | host:3006 | Kwiverr |
-| myprofvault.local | host:1100 | ProfVault |
-| ownsites.local | host:8088 | OwnSites |
-| kibana.local | kibana:5601 | Kibana UI |
-| postgres.local | pgadmin:80 | pgAdmin UI |
+- pgAdmin and Adminer were removed on 2026-11-23 to save memory. There is no web DB UI; don't re-add one without asking.
+- Every service except db-importer is `restart: unless-stopped`. db-importer is `restart: "no"` on purpose: after a reboot or crash, start it with `docker compose up -d db-importer`.
+- New app hostname: add a `server` block to `nginx/conf/app.conf` (copy an existing one), prefer a `<app>.test` name (dnsmasq resolves `*.test` to 127.0.0.1 with no `/etc/hosts` edit), and add a row to `docs/nginx-routing.md`.
+- MySQL/Postgres flags trade durability for speed (`innodb-flush-log-at-trx-commit=2`, `synchronous_commit=off`, `max_connections=500`). Dev only; never copy them to production.
 
-**Note:** `stup.local`/`nsp.local` shortcut mappings in `nginx/conf/app.conf` are inverted relative to the `lvhstup.com`/`lvhnsp.com` mappings (stup.local → 3003, nsp.local → 3002). Verify intent in `nginx/conf/app.conf` before relying on a shortcut.
+## Gotchas
 
-### Service Dependencies
-- **db-importer**: Waits for mysql, postgres, mongo to be healthy, then runs `importer/import.sh`. Built from `importer/Dockerfile` (pre-installs mysql/postgres/mongo clients, `inotify-tools`, `pigz`). **`restart: "no"` is intentional** — unlike the other services (`unless-stopped`), the importer is a one-shot watcher. If it exits or you reboot, bring it back explicitly: `docker compose up -d db-importer`.
-- **kibana**: Depends on `elasticsearch-8` (not ES 6). Kibana 8.14.3 talks to the ES 8 instance.
-- All services on `devnet` bridge network. Host access via `host.docker.internal` (nginx has `extra_hosts: host-gateway` wired).
-
-### Import System Details
-- `importer/import.sh`: `db_from_name()` takes everything before `__` in the basename (after stripping `.sql`/`.sql.gz`/`.dump`/`.archive`/`.archive.gz`). A filename with no `__` produces an empty db name and the dump is imported **as-is** — no database is auto-created, so the dump must contain its own `CREATE DATABASE` / `USE` (MySQL) or land in the default `postgres` DB.
-- Only `.sql` / `.sql.gz` / `.dump` (Postgres) / `.archive` / `.archive.gz` / directories are picked up. Anything else is logged as "skip" and left in place.
-- MySQL imports also run `grant_mysql_privileges()` to grant ALL PRIVILEGES to a `pyr` user on startup (silently no-ops if the user doesn't exist yet — it's created by `input/mysql/00_init_users.sql`).
-- Imported files/directories are removed after processing.
-- **Gotcha — dual role of `input/{mysql,postgres}`:** these dirs are mounted both as `/docker-entrypoint-initdb.d:ro` on the MySQL/Postgres containers AND watched by `db-importer`. On a first boot with a populated input dir the official image init runs the `.sql` files once; the importer then also processes them. Numeric-prefixed init scripts (e.g. `00_init_users.sql`) are lexicographically first, so they run before dumps in the container-init path.
-- Import-time tuning: MySQL session gets `FOREIGN_KEY_CHECKS=0`, `UNIQUE_CHECKS=0`, `AUTOCOMMIT=0`, `SQL_LOG_BIN=0` + `--max-allowed-packet=512M`. Postgres gets `synchronous_commit=off`, `maintenance_work_mem=512MB`, `max_wal_size=2GB`. `pg_restore` uses `--jobs=4`; `mongorestore` uses `--numParallelCollections=4 --numInsertionWorkersPerCollection=4`. Parallel decompression uses `pigz` if available, else `gunzip`.
-
-### Key Configuration
-- **Environment**: `.env` file (credentials, see `.env.example` for template). `docker compose --env-file .env up -d` is what `bootstrap.sh` runs.
-- **Elasticsearch**: Two instances — ES 6.8.23 (ports 9200/9300) and ES 8.14.3 (ports 9201/9301). Both single-node, 1GB heap, security disabled. Requires `vm.max_map_count >= 262144`.
-- **Redis**: AOF persistence enabled (`--appendonly yes`).
-- **PostgreSQL**: Uses `pgvector/pgvector:pg17` image (pgvector extension available). Runs with `synchronous_commit=off`, `max_connections=500`, `shared_buffers=512MB` — dev-tuned for speed, not durability.
-- **MySQL**: `--innodb-buffer-pool-size=1G`, `max_connections=500`, `innodb-flush-log-at-trx-commit=2` (also dev-tuned — do not copy to prod).
-
-### Bootstrap-Managed Host State
-`bootstrap.sh` mutates the host in ways not obvious from the repo alone:
-- Installs Docker Engine + Compose plugin if missing; adds `$USER` to the `docker` group.
-- Installs VLC media player (unrelated to the stack — bundled for convenience).
-- Writes `vm.max_map_count=262144` via `sysctl -w` and appends it to `/etc/sysctl.conf` (for Elasticsearch).
-- Generates a self-signed TLS cert at `nginx/certs/localhost.{crt,key}` if missing.
-- Appends a **partial** `/etc/hosts` line: `kibana.local postgres.local partylite.local my.lvhpartylite.com lvhavon.com lvhstup.com lvhnsp.com lvhmonat.com partyorder.lvhpartylite.com`. Many server_names in `nginx/conf/app.conf` are **not** in this list (e.g. `lvhpoe.com`, all `*.local` shortcuts like `stup.local`/`nsp.local`/`monat.local`/`kwiverr.local`, `myprofvault.local`, `ownsites.local`, wildcard subdomains). When adding a new nginx server_name, add its `/etc/hosts` entry by hand.
-- If `nginx/conf/app.conf` is missing, copies from `input/nginx/app.conf` as a fallback.
-
-## Service Endpoints
-- **Kibana**: http://localhost:5601 or http://kibana.local
-- **pgAdmin**: http://localhost:5050 or http://postgres.local
-- **Adminer**: http://localhost:8080
-- **Direct DB**: MySQL:3306, PostgreSQL:5432, MongoDB:27017, Elasticsearch 6.x:9200/9300, Elasticsearch 8.x:9201/9301, Redis:6379
+- nginx sets `resolver 127.0.0.11` and puts the kibana upstream in a variable, so kibana is resolved per request and nginx starts even when kibana is stopped. A container upstream added later needs the same `set $var ...; proxy_pass $var;` pattern, or nginx crash-loops on "host not found in upstream". Host apps (`host.docker.internal`) don't need it.
+- nginx reaches host apps through the Docker bridge gateway, so an app bound only to `127.0.0.1` returns 502. Bind it to `0.0.0.0` (e.g. `rails s -b 0.0.0.0`).
+- There is no `listen 443` block. The TLS cert that bootstrap generates in `nginx/certs/` is mounted but unused, and the `listen 3000` block can't be reached because port 3000 isn't published.
+- The importer **deletes every file it processes, even when the import fails** (`psql` exits 0 on SQL errors). Keep your own copy of any dump you drop into `input/`.
+- Postgres `.sql`/`.sql.gz` imports are currently broken. `import.sh` prepends `SET wal_buffers` / `SET max_wal_size`, which Postgres rejects at session level, so the `--single-transaction` import aborts and rolls back. `.dump` files (`pg_restore`) still work. Verified 2026-12-02.
+- `input/mysql`, `input/postgres` and `input/mongo` are also mounted as each DB's `/docker-entrypoint-initdb.d`. On a first boot with an empty `data/` dir, files there run twice: once through the image's init and once through the importer.
+- `input/nginx/app.conf` is bootstrap's fallback copy of the nginx config and is stale: it still has the pgAdmin vhost and the old StampinUp/NSP ports. `nginx/conf/app.conf` is the live file.
+- `.env.example` is stale: it still has the `PGADMIN_*` variables and `POSTGRES_USER=postgres`, while bootstrap and the live `.env` use `root`.
